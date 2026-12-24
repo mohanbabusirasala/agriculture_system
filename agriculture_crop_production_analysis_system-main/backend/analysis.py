@@ -1,7 +1,10 @@
 ﻿import pandas as pd
 import numpy as np
 
-from backend import config
+if __package__ in (None, ""):
+    import config
+else:
+    from backend import config
 
 
 def get_connection():

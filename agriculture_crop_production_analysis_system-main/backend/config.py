@@ -1,5 +1,4 @@
-﻿import os
-import re
+﻿import re
 import sqlite3
 from pathlib import Path
 
@@ -52,6 +51,7 @@ class SQLiteConnection:
     def __init__(self, path):
         self._conn = sqlite3.connect(path)
         self._conn.row_factory = sqlite3.Row
+        self._conn.execute('PRAGMA foreign_keys = ON')
 
     def execute(self, sql, params=()):
         native = self._conn.execute(_normalize_sql(sql), tuple(params) if params else ())
@@ -140,12 +140,7 @@ def _seed_database(conn):
 
 
 def connect():
-    if not DB_PATH.exists():
-        DB_PATH.touch()
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = SQLiteConnection(str(DB_PATH))
     _seed_database(conn)
     return conn
-
-
-# expose a simple module-level connection for code that imports and uses it directly
-connection = connect()

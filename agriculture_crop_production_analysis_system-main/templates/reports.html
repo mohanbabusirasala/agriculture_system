@@ -144,7 +144,7 @@
                 <td>{{ "%.2f"|format(row.total_area_ha) }}</td>
 
                 <td>
-                    {% if row.yield_tonnes_per_ha is not none %}
+                    {% if row.yield_tonnes_per_ha is not none and row.yield_tonnes_per_ha == row.yield_tonnes_per_ha %}
                         {{ "%.2f"|format(row.yield_tonnes_per_ha) }}
                     {% else %}
                         N/A
@@ -152,7 +152,7 @@
                 </td>
 
                 <td>
-                    {% if row.production_change_tonnes is not none %}
+                    {% if row.production_change_tonnes is not none and row.production_change_tonnes == row.production_change_tonnes %}
                         {{ "%.2f"|format(row.production_change_tonnes) }}
                     {% else %}
                         N/A
@@ -160,7 +160,7 @@
                 </td>
 
                 <td>
-                    {% if row.percentage_change is not none %}
+                    {% if row.percentage_change is not none and row.percentage_change == row.percentage_change %}
                         {{ "%.2f"|format(row.percentage_change) }}%
                     {% else %}
                         N/A

@@ -97,6 +97,50 @@ LOCK TABLES `regions` WRITE;
 INSERT INTO `regions` VALUES (1,'Andhra Pradesh'),(3,'Karnataka'),(5,'Maharashtra'),(4,'Tamil Nadu'),(2,'Telangana');
 /*!40000 ALTER TABLE `regions` ENABLE KEYS */;
 UNLOCK TABLES;
+
+--
+-- Table structure for table `farmers`
+--
+
+DROP TABLE IF EXISTS `farmers`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `farmers` (
+  `farmer_id` int NOT NULL AUTO_INCREMENT,
+  `farmer_name` varchar(100) NOT NULL,
+  `mobile_number` varchar(15) NOT NULL,
+  `password_hash` varchar(255) NOT NULL,
+  `village` varchar(100) NOT NULL,
+  PRIMARY KEY (`farmer_id`),
+  UNIQUE KEY `mobile_number` (`mobile_number`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
+
+--
+-- Table structure for table `farmer_records`
+--
+
+DROP TABLE IF EXISTS `farmer_records`;
+/*!40101 SET @saved_cs_client     = @@character_set_client */;
+/*!50503 SET character_set_client = utf8mb4 */;
+CREATE TABLE `farmer_records` (
+  `farmer_record_id` int NOT NULL AUTO_INCREMENT,
+  `farmer_id` int NOT NULL,
+  `crop_id` int NOT NULL,
+  `region_id` int NOT NULL,
+  `year` int NOT NULL,
+  `cultivated_area_ha` decimal(12,2) NOT NULL,
+  `production_tonnes` decimal(12,2) NOT NULL,
+  `rainfall_mm` decimal(12,2) DEFAULT NULL,
+  PRIMARY KEY (`farmer_record_id`),
+  KEY `farmer_id` (`farmer_id`),
+  KEY `crop_id` (`crop_id`),
+  KEY `region_id` (`region_id`),
+  CONSTRAINT `farmer_records_ibfk_1` FOREIGN KEY (`farmer_id`) REFERENCES `farmers` (`farmer_id`),
+  CONSTRAINT `farmer_records_ibfk_2` FOREIGN KEY (`crop_id`) REFERENCES `crops` (`crop_id`),
+  CONSTRAINT `farmer_records_ibfk_3` FOREIGN KEY (`region_id`) REFERENCES `regions` (`region_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+/*!40101 SET character_set_client = @saved_cs_client */;
 /*!40103 SET TIME_ZONE=@OLD_TIME_ZONE */;
 
 /*!40101 SET SQL_MODE=@OLD_SQL_MODE */;

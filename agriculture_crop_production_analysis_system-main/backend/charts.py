@@ -2,12 +2,20 @@ import os
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from backend.analysis import (
-    get_crop_data,
-    yearly_report,
-    crop_wise_report,
-    calculate_yield
-)
+if __package__ in (None, ""):
+    from analysis import (
+        get_crop_data,
+        yearly_report,
+        crop_wise_report,
+        calculate_yield
+    )
+else:
+    from backend.analysis import (
+        get_crop_data,
+        yearly_report,
+        crop_wise_report,
+        calculate_yield
+    )
 # Save graphs inside the project's static folder
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
@@ -64,6 +72,8 @@ def create_yield_chart():
         yearly["yield"],
         marker="o"
     )
+    if not yearly.empty:
+        plt.xticks(yearly["year"].astype(int))
     plt.title("Year-wise Crop Yield")
     plt.xlabel("Year")
     plt.ylabel("Production per hectare (tonnes/ha)")

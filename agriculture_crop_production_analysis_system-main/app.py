@@ -1,18 +1,16 @@
-from flask import Flask, jsonify, request, render_template, redirect, url_for
+from flask import Flask, jsonify, request, render_template
 from werkzeug.security import generate_password_hash
+from werkzeug.utils import secure_filename
+import math
 import os
+import sqlite3
 import pandas as pd
-app = Flask(__name__)
-UPLOAD_FOLDER = os.path.join(app.root_path, "uploads")
-os.makedirs(UPLOAD_FOLDER, exist_ok=True)
-app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
 
 from backend import config
 from backend.analysis import (
     get_crop_data,
     crop_wise_report,
     region_wise_report,
-    yearly_report,
     calculate_yearly_change,
     data_quality_report
 )
@@ -22,6 +20,18 @@ from backend.charts import (
     create_yield_chart
 )
 
+app = Flask(__name__)
+UPLOAD_FOLDER = os.path.join(app.root_path, "upload")
+os.makedirs(UPLOAD_FOLDER, exist_ok=True)
+app.config["UPLOAD_FOLDER"] = UPLOAD_FOLDER
+
+
+def _dataframe_to_records(df):
+    return [
+        {key: (None if pd.isna(value) else value) for key, value in row.items()}
+        for row in df.to_dict(orient="records")
+    ]
+
 @app.route("/")
 def home():
     return render_template("index.html")
@@ -29,6 +39,13 @@ def home():
 
 @app.route("/dashboard")
 def dashboard():
+    static_dir = os.path.join(app.root_path, "static")
+    if not os.path.exists(os.path.join(static_dir, "production_chart.png")):
+        create_production_chart()
+    if not os.path.exists(os.path.join(static_dir, "crop_chart.png")):
+        create_crop_chart()
+    if not os.path.exists(os.path.join(static_dir, "yield_chart.png")):
+        create_yield_chart()
     return render_template("dashboard.html")
 
 @app.route("/upload", methods=["GET"])
@@ -49,7 +66,10 @@ def upload_file():
     if not file.filename.lower().endswith(".csv"):
         return "Please upload a CSV file."
 
-    filename = os.path.basename(file.filename)
+    filename = secure_filename(file.filename)
+    if not filename or not filename.lower().endswith(".csv"):
+        return "Invalid CSV filename."
+
     filepath = os.path.join(app.config["UPLOAD_FOLDER"], filename)
 
     try:
@@ -87,8 +107,11 @@ def upload_file():
             if df[column].isnull().any():
                 return "Invalid numeric values in column: " + column
 
-        if (df["year"] <= 0).any():
-            return "Year must be positive."
+            if df[column].isin([float("inf"), float("-inf")]).any():
+                return "Numeric values must be finite in column: " + column
+
+        if ((df["year"] < 1) | (df["year"] > 2100) | (df["year"] % 1 != 0)).any():
+            return "Year must be a whole number between 1 and 2100."
 
         if (df["cultivated_area_ha"] <= 0).any():
             return "Cultivated area must be greater than zero."
@@ -130,10 +153,10 @@ def reports():
 
     return render_template(
         "reports.html",
-        crop_report=crop_report.to_dict(orient="records"),
-        region_report=region_report.to_dict(orient="records"),
-        year_report=year_report.to_dict(orient="records"),
-        quality_report=quality_report.to_dict(orient="records")
+        crop_report=_dataframe_to_records(crop_report),
+        region_report=_dataframe_to_records(region_report),
+        year_report=_dataframe_to_records(year_report),
+        quality_report=_dataframe_to_records(quality_report)
     )
 
 
@@ -142,13 +165,15 @@ def reports():
 @app.route("/regions", methods=["GET"])
 def all_regions():
     mydb = config.connect()
-    mc = mydb.cursor(dictionary=True)
-
-    mc.execute("SELECT * FROM regions ORDER BY region_id ASC")
-    regions = mc.fetchall()
-
-    mc.close()
-    mydb.close()
+    mc = None
+    try:
+        mc = mydb.cursor(dictionary=True)
+        mc.execute("SELECT * FROM regions ORDER BY region_id ASC")
+        regions = mc.fetchall()
+    finally:
+        if mc:
+            mc.close()
+        mydb.close()
 
     return render_template("regions.html", regions=regions)
 
@@ -157,13 +182,15 @@ def all_regions():
 @app.route("/crops", methods=["GET"])
 def all_crops():
     mydb = config.connect()
-    mc = mydb.cursor(dictionary=True)
-
-    mc.execute("SELECT * FROM crops ORDER BY crop_id ASC")
-    crops = mc.fetchall()
-
-    mc.close()
-    mydb.close()
+    mc = None
+    try:
+        mc = mydb.cursor(dictionary=True)
+        mc.execute("SELECT * FROM crops ORDER BY crop_id ASC")
+        crops = mc.fetchall()
+    finally:
+        if mc:
+            mc.close()
+        mydb.close()
 
     return render_template("crops.html", crops=crops)
 
@@ -172,27 +199,28 @@ def all_crops():
 @app.route("/records", methods=["GET"])
 def all_records():
     mydb = config.connect()
-    mc = mydb.cursor(dictionary=True)
-
-    mc.execute("""
-        SELECT
-            cr.record_id,
-            c.crop_name,
-            r.region_name,
-            cr.year,
-            cr.cultivated_area_ha,
-            cr.production_tonnes,
-            cr.rainfall_mm
-        FROM crop_records cr
-        JOIN crops c ON cr.crop_id = c.crop_id
-        JOIN regions r ON cr.region_id = r.region_id
-        ORDER BY cr.record_id ASC;
-    """)
-
-    records = mc.fetchall()
-
-    mc.close()
-    mydb.close()
+    mc = None
+    try:
+        mc = mydb.cursor(dictionary=True)
+        mc.execute("""
+            SELECT
+                cr.record_id,
+                c.crop_name,
+                r.region_name,
+                cr.year,
+                cr.cultivated_area_ha,
+                cr.production_tonnes,
+                cr.rainfall_mm
+            FROM crop_records cr
+            JOIN crops c ON cr.crop_id = c.crop_id
+            JOIN regions r ON cr.region_id = r.region_id
+            ORDER BY cr.record_id ASC;
+        """)
+        records = mc.fetchall()
+    finally:
+        if mc:
+            mc.close()
+        mydb.close()
 
     return render_template("records.html", records=records)
 
@@ -201,14 +229,18 @@ def all_records():
 @app.route("/records/year/<int:year>", methods=["GET"])
 def records_by_year(year):
     mydb = config.connect()
-    mc = mydb.cursor(dictionary=True)
-    mc.execute(
-        "SELECT * FROM crop_records WHERE year = %s;",
-        (year,)
-    )
-    r = mc.fetchall()
-    mc.close()
-    mydb.close()
+    mc = None
+    try:
+        mc = mydb.cursor(dictionary=True)
+        mc.execute(
+            "SELECT * FROM crop_records WHERE year = %s;",
+            (year,)
+        )
+        r = mc.fetchall()
+    finally:
+        if mc:
+            mc.close()
+        mydb.close()
     return jsonify(r)
 
 
@@ -216,14 +248,18 @@ def records_by_year(year):
 @app.route("/records/crop/<int:crop_id>", methods=["GET"])
 def records_by_crop(crop_id):
     mydb = config.connect()
-    mc = mydb.cursor(dictionary=True)
-    mc.execute(
-        "SELECT * FROM crop_records WHERE crop_id = %s;",
-        (crop_id,)
-    )
-    r = mc.fetchall()
-    mc.close()
-    mydb.close()
+    mc = None
+    try:
+        mc = mydb.cursor(dictionary=True)
+        mc.execute(
+            "SELECT * FROM crop_records WHERE crop_id = %s;",
+            (crop_id,)
+        )
+        r = mc.fetchall()
+    finally:
+        if mc:
+            mc.close()
+        mydb.close()
     return jsonify(r)
 
 
@@ -231,46 +267,48 @@ def records_by_crop(crop_id):
 @app.route("/records/region/<int:region_id>", methods=["GET"])
 def records_by_region(region_id):
     mydb = config.connect()
-    mc = mydb.cursor(dictionary=True)
-    mc.execute(
-        "SELECT * FROM crop_records WHERE region_id = %s;",
-        (region_id,)
-    )
-    r = mc.fetchall()
-    mc.close()
-    mydb.close()
+    mc = None
+    try:
+        mc = mydb.cursor(dictionary=True)
+        mc.execute(
+            "SELECT * FROM crop_records WHERE region_id = %s;",
+            (region_id,)
+        )
+        r = mc.fetchall()
+    finally:
+        if mc:
+            mc.close()
+        mydb.close()
     return jsonify(r)
-
-
-
 
 
 # Yield = production / cultivated area
 @app.route("/yield", methods=["GET"])
 def yield_data():
     mydb = config.connect()
-    mc = mydb.cursor(dictionary=True)
-
-    mc.execute("""
-        SELECT
-            c.crop_name,
-            r.region_name,
-            cr.year,
-            cr.cultivated_area_ha,
-            cr.production_tonnes,
-            cr.production_tonnes / cr.cultivated_area_ha
-                AS yield_per_hectare
-        FROM crop_records cr
-        JOIN crops c ON cr.crop_id = c.crop_id
-        JOIN regions r ON cr.region_id = r.region_id
-        WHERE cr.cultivated_area_ha > 0
-        ORDER BY cr.year, c.crop_name;
-    """)
-
-    records = mc.fetchall()
-
-    mc.close()
-    mydb.close()
+    mc = None
+    try:
+        mc = mydb.cursor(dictionary=True)
+        mc.execute("""
+            SELECT
+                c.crop_name,
+                r.region_name,
+                cr.year,
+                cr.cultivated_area_ha,
+                cr.production_tonnes,
+                cr.production_tonnes / cr.cultivated_area_ha
+                    AS yield_per_hectare
+            FROM crop_records cr
+            JOIN crops c ON cr.crop_id = c.crop_id
+            JOIN regions r ON cr.region_id = r.region_id
+            WHERE cr.cultivated_area_ha > 0
+            ORDER BY cr.year, c.crop_name;
+        """)
+        records = mc.fetchall()
+    finally:
+        if mc:
+            mc.close()
+        mydb.close()
 
     return render_template("yield.html", records=records)
 
@@ -342,7 +380,7 @@ def farmer_register():
         if mydb:
             mydb.rollback()
 
-        if "1062" in str(e):
+        if isinstance(e, sqlite3.IntegrityError) or "1062" in str(e) or "UNIQUE constraint failed" in str(e):
             message = "This mobile number is already registered."
         else:
             app.logger.exception("Farmer registration failed")
@@ -377,7 +415,13 @@ def farmer_crop_details():
             area = request.form.get("cultivated_area_ha", type=float)
             production = request.form.get("production_tonnes", type=float)
             rainfall_text = request.form.get("rainfall_mm", "").strip()
-            rainfall = float(rainfall_text) if rainfall_text else None
+            if rainfall_text:
+                try:
+                    rainfall = float(rainfall_text)
+                except ValueError:
+                    raise ValueError("Enter a valid rainfall value.")
+            else:
+                rainfall = None
 
             if not all([farmer_id, crop_id, region_id, year]) or area is None or production is None:
                 raise ValueError("Please enter all required details.")
@@ -385,11 +429,14 @@ def farmer_crop_details():
             if year < 1 or year > 2100:
                 raise ValueError("Enter a valid year.")
 
+            if not math.isfinite(area) or not math.isfinite(production):
+                raise ValueError("Area and production must be valid finite numbers.")
+
             if area <= 0 or production < 0:
                 raise ValueError("Area must be positive and production cannot be negative.")
 
-            if rainfall is not None and rainfall < 0:
-                raise ValueError("Rainfall cannot be negative.")
+            if rainfall is not None and (not math.isfinite(rainfall) or rainfall < 0):
+                raise ValueError("Rainfall must be a non-negative finite number.")
 
             mc.execute(
                 "SELECT farmer_id FROM farmers WHERE farmer_id = %s",
@@ -447,8 +494,6 @@ def farmer_crop_details():
         if mydb:
             mydb.rollback()
 
-        mc = mc if mc else None
-
         try:
             if mc:
                 mc.execute("SELECT crop_id, crop_name FROM crops ORDER BY crop_id")
@@ -475,7 +520,7 @@ def farmer_crop_details():
 
         app.logger.exception("Saving farmer crop details failed")
 
-        return "Unable to save crop details. Check the PyCharm terminal for the error.", 500
+        return "Unable to save crop details. Check the server logs for the error.", 500
 
     finally:
         if mc:
